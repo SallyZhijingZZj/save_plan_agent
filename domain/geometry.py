@@ -2,8 +2,8 @@
 
 
 def footprint_cells(shape):
-    xs = sorted({0.0, shape.width, *[v for c in shape.exclusions for v in (c.x, c.x+c.width)]})
-    ys = sorted({0.0, shape.depth, *[v for c in shape.exclusions for v in (c.y, c.y+c.depth)]})
+    xs = sorted({0.0, shape.width, *[min(shape.width, v) for c in shape.exclusions for v in (c.x, c.x+c.width)]})
+    ys = sorted({0.0, shape.depth, *[min(shape.depth, v) for c in shape.exclusions for v in (c.y, c.y+c.depth)]})
     cells = []
     for left, right in zip(xs, xs[1:]):
         for bottom, top in zip(ys, ys[1:]):

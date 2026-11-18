@@ -29,9 +29,22 @@ class Room(StrictModel):
     @model_validator(mode="after")
     def valid_footprint(self):
         from floorplan_agent.domain.geometry import footprint_cells
-        for cut in self.exclusions:
-            if cut.x+cut.width > self.width or cut.y+cut.depth > self.depth:
-                raise ValueError("Exclusions must fit inside the bounding rectangle")
+        for index, cut in enumerate(self.exclusions):
+            # Only absorb numerical noise, not genuinely out-of-bounds geometry.
+            epsilon = 1e-9
+            right, top = cut.x+cut.width, cut.y+cut.depth
+            if (cut.x >= self.width or cut.y >= self.depth or
+                right > self.width+epsilon or top > self.depth+epsilon):
+                raise ValueError(
+                    f"Room/overlay {self.id}, exclusion {index}: local bounds "
+                    f"({cut.x}, {cut.y}) to ({right}, {top}) must fit inside "
+                    f"width={self.width}, depth={self.depth}. "
+                    "Use local southwest offsets, not world coordinates; "
+                    "require x+width <= parent width and y+depth <= parent depth.")
+            if right > self.width:
+                cut.width = self.width-cut.x
+            if top > self.depth:
+                cut.depth = self.depth-cut.y
         if not footprint_cells(self):
             raise ValueError("Exclusions remove the entire footprint")
         return self

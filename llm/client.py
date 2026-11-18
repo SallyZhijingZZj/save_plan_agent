@@ -4,6 +4,14 @@ import json
 import mimetypes
 from pathlib import Path
 from openai import AsyncOpenAI
+from pydantic import ValidationError
+
+
+class ModelOutputValidationError(ValueError):
+    def __init__(self, output_text, error):
+        self.output_text = output_text
+        self.validation_errors = error.errors(include_url=False, include_input=False, include_context=False)
+        super().__init__('Invalid model JSON: ' + json.dumps(self.validation_errors))
 
 
 class ModelClient:
@@ -28,7 +36,10 @@ class ModelClient:
             store=False,
         )
         self.usage.append(response.usage.model_dump() if response.usage else {})
-        return schema.model_validate_json(response.output_text)
+        try:
+            return schema.model_validate_json(response.output_text)
+        except ValidationError as error:
+            raise ModelOutputValidationError(response.output_text, error) from error
 
     async def close(self):
         await self.client.close()

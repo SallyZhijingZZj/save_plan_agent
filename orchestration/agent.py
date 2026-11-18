@@ -1,5 +1,7 @@
 """Bounded generate → execute → observe → evaluate → repair workflow."""
 import asyncio
+import json
+from floorplan_agent.llm.client import ModelOutputValidationError
 from floorplan_agent.domain.models import Layout, Review
 from floorplan_agent.llm.prompts import BUILD, REVIEW
 from floorplan_agent.blender.scripts import build_script, observe_script, inspect_scene_script
@@ -13,6 +15,7 @@ async def run(description, settings, builder, reviewer, blender, store, referenc
     feedback, previous = [], None
     last_image = None
     for attempt in range(1, settings.max_attempts+1):
+        model_phase = 'generation'
         folder = f"attempt_{attempt:02d}"
         print(f"Attempt {attempt}/{settings.max_attempts}", flush=True)
         try:
@@ -40,9 +43,11 @@ async def run(description, settings, builder, reviewer, blender, store, referenc
             image_path = store.path / folder / "viewport.png"
             await blender.screenshot(image_path)
             last_image = image_path
+            model_phase = 'review'
             review = await reviewer.ask(REVIEW, {
                 "description": description, "layout": previous, "actual_geometry": actual,
                 "numeric_issues": issues, "scene": scene_after, "ground_truth": truth.model_dump() if truth else None,
+                "tolerance_m": settings.tolerance_m,
             }, Review, images=[image_path] + ([reference] if reference else []))
             feedback = issues + review.issues
             passed = not issues and review.passed
@@ -60,6 +65,13 @@ async def run(description, settings, builder, reviewer, blender, store, referenc
             store.write("result.json", {"status": "timeout", "attempts": attempt, "error": str(error)})
             raise
         except Exception as error:
+            if isinstance(error, ModelOutputValidationError):
+                store.text(f"{folder}/invalid_{model_phase}_response.txt", error.output_text)
+                if model_phase == 'generation':
+                    try:
+                        previous = json.loads(error.output_text)
+                    except json.JSONDecodeError:
+                        previous = {"invalid_response_text": error.output_text}
             feedback = [f"{type(error).__name__}: {error}"]
             store.write(f"{folder}/error.json", {"errors": feedback})
             # The upstream MCP tool can encode a socket timeout as ordinary error text.
