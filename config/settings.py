@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
+
 from pydantic import Field
+
 from floorplan_agent.domain.models import StrictModel
 
 

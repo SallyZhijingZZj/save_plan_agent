@@ -1,7 +1,9 @@
 """Official MCP stdio client; Blender operations remain in the Blender process."""
+
 import asyncio
 import base64
 import os
+import sys
 from contextlib import AsyncExitStack
 
 
@@ -13,15 +15,27 @@ class BlenderMCP:
     async def __aenter__(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
+
         try:
-            streams = await self.stack.enter_async_context(stdio_client(StdioServerParameters(
-                command=self.settings.mcp_command, args=self.settings.mcp_args,
-                env=os.environ | self.settings.mcp_env,
-            )))
+            streams = await self.stack.enter_async_context(
+                stdio_client(
+                    StdioServerParameters(
+                        command=self.settings.mcp_command,
+                        args=self.settings.mcp_args,
+                        env=os.environ | self.settings.mcp_env,
+                    ),
+                    # Resolve the current stream at call time. The SDK's
+                    # default is bound at import time and may refer to a closed
+                    # per-case log when several runs share a Python process.
+                    errlog=sys.stderr,
+                )
+            )
             self.session = await self.stack.enter_async_context(ClientSession(*streams))
             await asyncio.wait_for(self.session.initialize(), self.settings.timeout_seconds)
             listing = await self.session.list_tools()
-            missing = {"execute_blender_code", "get_viewport_screenshot"} - {t.name for t in listing.tools}
+            missing = {"execute_blender_code", "get_viewport_screenshot"} - {
+                t.name for t in listing.tools
+            }
             if missing:
                 raise RuntimeError(f"Missing Blender MCP tools: {missing}")
             return self
@@ -33,9 +47,10 @@ class BlenderMCP:
         await self.stack.aclose()
 
     async def call(self, name, **arguments):
-        result = await asyncio.wait_for(self.session.call_tool(
-            name, arguments | {"user_prompt": self.description}
-        ), self.settings.timeout_seconds)
+        result = await asyncio.wait_for(
+            self.session.call_tool(name, arguments | {"user_prompt": self.description}),
+            self.settings.timeout_seconds,
+        )
         text = "\n".join(block.text for block in result.content if block.type == "text")
         # This repository sometimes encodes errors as ordinary text, not isError.
         if result.isError or text.lstrip().lower().startswith(("error", "communication error")):

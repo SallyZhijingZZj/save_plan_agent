@@ -1,22 +1,29 @@
 """Deterministic Blender scripts. The LLM supplies data, not executable code."""
+
 import json
-import colorsys
-from floorplan_agent.domain.geometry import footprint_cells, cells_bounds
+
+from floorplan_agent.domain.geometry import cells_bounds, footprint_cells
 
 
 def rectangles(layout):
     result = {}
     for room in layout.rooms:
-        result["room_" + room.id] = (cells_bounds(footprint_cells(room)) if room.exclusions
-                                     else [room.x, room.y, room.width, room.depth])
+        result["room_" + room.id] = (
+            cells_bounds(footprint_cells(room))
+            if room.exclusions
+            else [room.x, room.y, room.width, room.depth]
+        )
     for overlay in layout.overlays:
-        result["overlay_" + overlay.id] = (cells_bounds(footprint_cells(overlay)) if overlay.exclusions
-                                           else [overlay.x, overlay.y, overlay.width, overlay.depth]) + [overlay.z]
+        result["overlay_" + overlay.id] = (
+            cells_bounds(footprint_cells(overlay))
+            if overlay.exclusions
+            else [overlay.x, overlay.y, overlay.width, overlay.depth]
+        ) + [overlay.z]
     for wall in layout.walls:
         x, y = wall.start
-        dx, dy = wall.end[0]-x, wall.end[1]-y
+        dx, dy = wall.end[0] - x, wall.end[1] - y
         length = abs(dx or dy)
-        ux, uy = dx/length, dy/length
+        ux, uy = dx / length, dy / length
         cursor = 0.0
         spans = []
         for start, end in sorted(wall.openings):
@@ -26,10 +33,10 @@ def rectangles(layout):
         if cursor < length:
             spans.append((cursor, length))
         for i, (a, b) in enumerate(spans):
-            ax, ay, bx, by = x+ux*a, y+uy*a, x+ux*b, y+uy*b
+            ax, ay, bx, by = x + ux * a, y + uy * a, x + ux * b, y + uy * b
             t = wall.thickness
             result[f"wall_{wall.id}_{i}"] = (
-                [min(ax,bx), y-t/2, b-a, t] if dx else [x-t/2, min(ay,by), t, b-a]
+                [min(ax, bx), y - t / 2, b - a, t] if dx else [x - t / 2, min(ay, by), t, b - a]
             )
     return result
 
@@ -38,14 +45,24 @@ def geometry_cells(layout):
     result = {key: [bounds[:4]] for key, bounds in rectangles(layout).items()}
     for prefix, elements in (("room_", layout.rooms), ("overlay_", layout.overlays)):
         for element in elements:
-            result[prefix+element.id] = footprint_cells(element)
+            result[prefix + element.id] = footprint_cells(element)
     return result
 
 
 def build_script(layout, collection):
-    payload = json.dumps({"rectangles": rectangles(layout), "rooms": [r.model_dump() for r in layout.rooms],
-                          "overlays": [o.model_dump() for o in layout.overlays], "cells": geometry_cells(layout)})
-    return "import bpy, json, colorsys\nfrom mathutils import Quaternion\n" + f"data = json.loads({payload!r})\nname = {collection!r}\n" + BUILD_BODY
+    payload = json.dumps(
+        {
+            "rectangles": rectangles(layout),
+            "rooms": [r.model_dump() for r in layout.rooms],
+            "overlays": [o.model_dump() for o in layout.overlays],
+            "cells": geometry_cells(layout),
+        }
+    )
+    return (
+        "import bpy, json, colorsys\nfrom mathutils import Quaternion\n"
+        + f"data = json.loads({payload!r})\nname = {collection!r}\n"
+        + BUILD_BODY
+    )
 
 
 BUILD_BODY = r"""
@@ -133,7 +150,9 @@ print('Layout created')
 
 
 def observe_script(collection):
-    return f"name = {collection!r}\n" + r"""
+    return (
+        f"name = {collection!r}\n"
+        + r"""
 import bpy, json
 from mathutils import Vector
 collection = bpy.data.collections.get(name)
@@ -153,11 +172,14 @@ for obj in collection.objects:
         ]
 print('LAYOUT_OBSERVATION=' + json.dumps(observed))
 """
+    )
 
 
 def inspect_scene_script(collection):
     """Inventory all scene objects, including those outside the current run."""
-    return f"owned_collection = {collection!r}\n" + r"""
+    return (
+        f"owned_collection = {collection!r}\n"
+        + r"""
 import bpy, json
 from mathutils import Vector
 objects = []
@@ -180,3 +202,4 @@ for obj in bpy.context.scene.objects:
 print('SCENE_OBSERVATION=' + json.dumps({'objects': objects, 'object_count': len(objects),
       'local_view': [bool(a.spaces.active.local_view) for w,a in viewports]}))
 """
+    )
